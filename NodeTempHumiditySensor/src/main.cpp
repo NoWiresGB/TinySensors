@@ -39,6 +39,49 @@ Adafruit_SHT31 sht31 = Adafruit_SHT31();
 float temperature;
 float humidity;
 
+// calibration values - using arrays for interpolation
+// Temperature offset array (temperature, offset)
+float tempOffsets[][2] = {
+  {20.0, -2.0}   // 10°C, -2.0°C offset
+};
+int numTempOffsets = 5;
+
+// Humidity offset array (humidity, offset)
+float humOffsets[][2] = {
+  {50.0, -2.8}   // 30%RH, -2.8%RH offset
+};
+int numHumOffsets = 4;
+
+// Helper function to interpolate offset values
+float interpolateOffset(float value, float offsets[][2], int numOffsets) {
+  // If value is below the first point, return the first offset
+  if (value <= offsets[0][0]) {
+    return offsets[0][1];
+  }
+  
+  // If value is above the last point, return the last offset
+  if (value >= offsets[numOffsets-1][0]) {
+    return offsets[numOffsets-1][1];
+  }
+  
+  // Find the two points that bracket our value
+  for (int i = 0; i < numOffsets - 1; i++) {
+    if (value >= offsets[i][0] && value <= offsets[i+1][0]) {
+      // Linear interpolation
+      float x1 = offsets[i][0];
+      float x2 = offsets[i+1][0];
+      float y1 = offsets[i][1];
+      float y2 = offsets[i+1][1];
+      
+      // Interpolate: y = y1 + (y2 - y1) * (x - x1) / (x2 - x1)
+      return y1 + (y2 - y1) * (value - x1) / (x2 - x1);
+    }
+  }
+  
+  // Fallback - return the last offset if something goes wrong
+  return offsets[numOffsets-1][1];
+}
+
 // battery reading
 int VBatPin = A0;    // Reads in the analogue number of voltage
 //#define VBATTPIN A0
@@ -58,6 +101,9 @@ void setup() {
   if (! sht31.begin(0x44)) {
     Serial.println("Couldn't find SHT31");
   }
+
+  // make sure the heater is disabled
+  sht31.heater(false);
  
   // set the VRef to the internal 1.1V
   analogReference(INTERNAL1V1);
@@ -105,6 +151,9 @@ void loop() {
 
     // validate temperature
     if (!isnan(temperature)) {
+      // adjust for calibration using interpolation
+      float tempOffset = interpolateOffset(temperature, tempOffsets, numTempOffsets);
+      temperature += tempOffset;
       Serial.print("Temp *C = ");
       Serial.print(temperature);
       Serial.print("\t\t");
@@ -115,6 +164,9 @@ void loop() {
 
     // validate humidity
     if (!isnan(humidity)) {
+      // adjust for calibration using interpolation
+      float humOffset = interpolateOffset(humidity, humOffsets, numHumOffsets);
+      humidity += humOffset;
       Serial.print("Hum. % = ");
       Serial.println(humidity);
     } else { 
